@@ -1,0 +1,1 @@
+Official VRCSDK3A.dll, extracted from the locally cached com.vrchat.avatars-3.10.5.zip. Required for VRCAnimatorTrackingControl in the mini-golf world station. Matched to VRChat Base/Worlds 3.10.5; update alongside those SDKs. The full Avatars package is not installed. License: https://hello.vrchat.com/legal/sdk
