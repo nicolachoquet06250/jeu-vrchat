@@ -74,6 +74,42 @@ public class NocturneMatchState : UdonSharpBehaviour
     public bool IsPlaying(int id)
     { int slot = FindPlayer(id); return slot >= 0 && playing[slot] && Utilities.IsValid(VRCPlayerApi.GetPlayerById(id)); }
     public bool CanShoot(int id) { return IsPlaying(id) && currentPlayerId == id && !shotInProgress && !roundOver; }
+    // The world creator keeps owner rights in every instance, master or not.
+    // Actions still run on the object owner through the existing network
+    // events, so no synced variable is ever written by a non-owner.
+    public const string CreatorName = "nicovers06 fr";
+    public bool IsCreator(VRCPlayerApi player)
+    { return Utilities.IsValid(player) && player.displayName == CreatorName; }
+    public bool HasOwnerRights(VRCPlayerApi player)
+    { return Utilities.IsValid(player) && (player.isMaster || IsCreator(player)); }
+    public bool LocalHasOwnerRights() { return HasOwnerRights(Networking.LocalPlayer); }
+    private string ownerLabel = "";
+    private float nextOwnerCheck;
+    // Wall display: real instance owner when the SDK reports one, otherwise
+    // the current master, labelled as such. Computed locally on each client
+    // from the player list, so it stays correct on join/leave/master change.
+    public string InstanceOwnerLabel()
+    {
+        if (Time.time < nextOwnerCheck && ownerLabel.Length > 0) return ownerLabel;
+        nextOwnerCheck = Time.time + 1f;
+        VRCPlayerApi[] players = new VRCPlayerApi[VRCPlayerApi.GetPlayerCount()];
+        VRCPlayerApi.GetPlayers(players);
+        VRCPlayerApi owner = null, master = null;
+        for (int i = 0; i < players.Length; i++)
+        {
+            if (!Utilities.IsValid(players[i])) continue;
+            if (players[i].isInstanceOwner) owner = players[i];
+            if (players[i].isMaster) master = players[i];
+        }
+        if (Utilities.IsValid(owner))
+            ownerLabel = "OWNER DE L'INSTANCE : <color=#33E6A8>" + SafeName(owner) + "</color>";
+        else if (Utilities.IsValid(master))
+            ownerLabel = "MASTER DE L'INSTANCE : <color=#33E6A8>" + SafeName(master) + "</color>";
+        else ownerLabel = "OWNER DE L'INSTANCE : —";
+        return ownerLabel;
+    }
+    private string SafeName(VRCPlayerApi player)
+    { return player.displayName.Replace("<", "").Replace(">", ""); }
     // A wrist gesture alone must not end preparation; only an accepted shot or
     // actual cue movement does. Kept as the existing putter event entry point.
     public void NotifyPutterContact() { if (shotInProgress) RestoreBallCollisions(); }
@@ -205,11 +241,13 @@ public class NocturneMatchState : UdonSharpBehaviour
     }
     public override void OnPlayerJoined(VRCPlayerApi player)
     {
+        nextOwnerCheck = 0;
         if (!Networking.IsOwner(gameObject) || !Utilities.IsValid(player)) return;
         EnsurePlayer(player); RequestSerialization();
     }
     public override void OnPlayerLeft(VRCPlayerApi player)
     {
+        nextOwnerCheck = 0;
         if (!Networking.IsOwner(gameObject)) return;
         if (!shotInProgress && currentPlayerId == player.playerId)
         { currentPlayerId = NextPlayer(player.playerId); shotsRemaining = 1; preparingShot = true; }
@@ -217,7 +255,7 @@ public class NocturneMatchState : UdonSharpBehaviour
         RefreshTurnAfterPresence(); RequestSerialization();
     }
     public override bool OnOwnershipRequest(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner)
-    { return Utilities.IsValid(requestingPlayer) && requestingPlayer.isMaster; }
+    { return HasOwnerRights(requestingPlayer); }
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
         if (!Utilities.IsValid(player) || !player.isLocal) return;
@@ -484,11 +522,11 @@ public class NocturneMatchState : UdonSharpBehaviour
     public void RequestForceNextTurn()
     {
         VRCPlayerApi sender = NetworkCalling.CallingPlayer;
-        if (!Networking.IsOwner(gameObject) || !Utilities.IsValid(sender) || !sender.isMaster || roundOver) return;
+        if (!Networking.IsOwner(gameObject) || !HasOwnerRights(sender) || roundOver) return;
         if (shotInProgress) return;
-        currentPlayerId = NextPlayer(currentPlayerId); shotsRemaining = 1; cuePlacementMode = 0; cuePlacementOwner = 0;
+        currentPlayerId = NextPlayer(currentPlayerId); shotsRemaining = 1; if(cuePlacementMode>0)CancelCuePlacement();
         preparingShot = true;
-        roundStatus = "Tour attribué par le master • " + PlayerName(currentPlayerId);
+        roundStatus = "Tour suivant forcé • " + PlayerName(currentPlayerId);
         UpdateTurnStatus(); RequestSerialization();
     }
     [NetworkCallable(maxEventsPerSecond: 2)]
@@ -542,8 +580,13 @@ public class NocturneMatchState : UdonSharpBehaviour
         Vector3 delta=p-golf.ballHomes[0].position; delta.y=0;
         if(delta.sqrMagnitude<.075f*.075f) return 1;
         // The 10 cm clearance is measured from the ball surface, along actual rails.
-        if(Mathf.Abs(p.x)>.65f&&Mathf.Abs(p.x)<7.03f&&Mathf.Abs(3.81f-Mathf.Abs(p.z))<=.1f+golf.ballRadius) return p.z>0?2:3;
-        if(Mathf.Abs(p.z)<3.13f&&Mathf.Abs(7.62f-Mathf.Abs(p.x))<=.1f+golf.ballRadius) return p.x>0?4:5;
+        // Near a corner both rails are close: offer placement away from the
+        // nearest one instead of no placement at all.
+        float longClearance=3.81f-Mathf.Abs(p.z), shortClearance=7.62f-Mathf.Abs(p.x);
+        bool nearLong=Mathf.Abs(p.x)>.65f&&Mathf.Abs(p.x)<7.62f&&Mathf.Abs(longClearance)<=.1f+golf.ballRadius;
+        bool nearShort=Mathf.Abs(p.z)<3.81f&&Mathf.Abs(shortClearance)<=.1f+golf.ballRadius;
+        if(nearLong&&(!nearShort||longClearance<=shortClearance)) return p.z>0?2:3;
+        if(nearShort) return p.x>0?4:5;
         return 0;
     }
     public Vector3 CuePlacementPoint(float value)
@@ -579,14 +622,16 @@ public class NocturneMatchState : UdonSharpBehaviour
         RequestSerialization();
     }
     [NetworkCallable(maxEventsPerSecond: 10)]
-    public void MoveVRCue(float value)
+    public void MoveVRCue(float value) { TryMoveVRCue(value); }
+    private bool TryMoveVRCue(float value)
     {
         VRCPlayerApi sender=NetworkCalling.CallingPlayer;
-        if(!Networking.IsOwner(gameObject)||!Utilities.IsValid(sender)||!CanShoot(sender.playerId)||cuePlacementMode==0||cuePlacementOwner!=sender.playerId||float.IsNaN(value)||float.IsInfinity(value)) return;
+        if(!Networking.IsOwner(gameObject)||!Utilities.IsValid(sender)||!CanShoot(sender.playerId)||cuePlacementMode==0||cuePlacementOwner!=sender.playerId||float.IsNaN(value)||float.IsInfinity(value)) return false;
         Vector3 p=CuePlacementPoint(value);
-        for(int i=1;i<golf.balls.Length;i++) if((pocketMask&(1<<i))==0&&Vector3.Distance(golf.balls[i].position,p)<golf.ballRadius*2f+.002f) return;
+        for(int i=1;i<golf.balls.Length;i++) if((pocketMask&(1<<i))==0&&Vector3.Distance(golf.balls[i].position,p)<golf.ballRadius*2f+.002f) return false;
         TeleportBall(0,p);
         RequestSerialization();
+        return true;
     }
     [NetworkCallable(maxEventsPerSecond: 3)]
     public void FinishVRPlacement(float value)
@@ -595,7 +640,9 @@ public class NocturneMatchState : UdonSharpBehaviour
         if(!Networking.IsOwner(gameObject)||!Utilities.IsValid(sender)||cuePlacementMode==0||cuePlacementOwner!=sender.playerId||!CanShoot(sender.playerId)||float.IsNaN(value)||float.IsInfinity(value)) return;
         // Commit the final slider value in the same RPC as confirmation: per-method
         // network rate limits can otherwise let Finish overtake a queued Move.
-        MoveVRCue(value);
+        // Confirming onto an occupied spot keeps placement open instead of
+        // silently ending it with the cue somewhere else.
+        if(!TryMoveVRCue(value)) return;
         if(cuePlacementMode==1) cueForwardOnly=true;
         cuePlacementMode=0; cuePlacementOwner=0; RequestSerialization();
     }

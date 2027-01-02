@@ -142,10 +142,12 @@ public class NocturneTablet : UdonSharpBehaviour
     public void Toggle()
     {
         if(Time.time<nextToggle)return;
-        nextToggle=Time.time+.4f;
-        if(isOpen){Close();return;}
+        if(isOpen){nextToggle=Time.time+.4f;Close();return;}
         player=Networking.LocalPlayer;
+        // A refused open (putt animation running) must not consume the
+        // cooldown and swallow the next legitimate toggle.
         if(!Utilities.IsValid(player)||(golf.puttStation!=null&&golf.puttStation.busy))return;
+        nextToggle=Time.time+.4f;
         bool vr=player.IsUserInVR();previousVR=vr;
         tabletCanvas=vr?worldCanvas:flatCanvas;
         tabletCollider=vr?worldCollider:flatCollider;
@@ -179,7 +181,7 @@ public class NocturneTablet : UdonSharpBehaviour
         launcherScaler.referenceResolution=tabletScaler.referenceResolution;
     }
     public void NewGame(){match._RequestNextRack();}
-    public void NextTurn(){if(Utilities.IsValid(Networking.LocalPlayer)&&Networking.LocalPlayer.isMaster)match._RequestForceNextTurn();}
+    public void NextTurn(){if(match.LocalHasOwnerRights())match._RequestForceNextTurn();}
     public void PreviousPage(){foreach(var board in boards)board._PreviousPage();}
     public void NextPage(){foreach(var board in boards)board._NextPage();}
     public void BeginPlacement(){match._RequestVRPlacement();}
@@ -209,7 +211,7 @@ public class NocturneTablet : UdonSharpBehaviour
         if(vrModeControl!=null)vrModeControl.SetActive(player.IsUserInVR());
         if(vrShotPanel!=null)vrShotPanel.SetActive(golf.VRChargeMode());
         if(vrModeLabel!=null)vrModeLabel.text=vrChargeMode?"Tir VR : bouton à charge":"Tir VR : putter manuel";
-        if(vrLockButton!=null){vrLockButton.interactable=golf.IsReady();vrLockButton.GetComponentInChildren<TextMeshProUGUI>().text=golf.directionLocked?"Déverrouiller la visée":"Verrouiller la visée";}
+        if(vrLockButton!=null){vrLockButton.interactable=golf.IsReady()||golf.directionLocked;vrLockButton.GetComponentInChildren<TextMeshProUGUI>().text=golf.directionLocked?"Déverrouiller la visée":"Verrouiller la visée";}
         if(vrChargeButton!=null)vrChargeButton.interactable=golf.VRChargeMode()&&golf.IsReady()&&golf.directionLocked&&golf.ForwardAimValid();
         if(vrPowerMeter!=null)vrPowerMeter.SetValueWithoutNotify(vrCharging?golf.power:0f);
         if(vrPowerLabel!=null)vrPowerLabel.text=vrCharging?"PUISSANCE "+Mathf.RoundToInt(golf.power*100)+" % — relâcher pour tirer":"Maintenir pour charger • relâcher pour tirer";
@@ -232,7 +234,7 @@ public class NocturneTablet : UdonSharpBehaviour
             if(keyboard)placementLabel.text+="\n← / → : déplacer • Maj : précision";
         }
         wasPlacing=placing;if(!placing)moveQueued=false;
-        masterButton.gameObject.SetActive(player.isMaster);
+        masterButton.gameObject.SetActive(match.HasOwnerRights(player));
         masterButton.interactable=!match.shotInProgress&&!match.roundOver;
         var club=golf.lobby.putters[golf.lobby.selectedIndex].GetComponent<NocturnePutter>();
         bool available=golf.lobby.inGame&&!golf.lobby.spectating&&!club.gameObject.activeSelf;

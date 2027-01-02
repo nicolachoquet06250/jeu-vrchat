@@ -73,7 +73,9 @@ public class NocturneGolfController : UdonSharpBehaviour
     public void ToggleDirectionLock()
     {
         if(puttStation!=null&&puttStation.busy)return;
-        if (!IsReady()) return;
+        // Unlocking must always work, even after walking away from the cue:
+        // otherwise a stale locked direction fires on return.
+        if (!directionLocked && !IsReady()) return;
         if (!directionLocked) UpdateAim();
         directionLocked = !directionLocked;
         lockBallPosition = balls[0].position;
@@ -225,7 +227,7 @@ public class NocturneGolfController : UdonSharpBehaviour
         }
         if (preparing || vr || (tablet!=null&&tablet.isOpen) || (mobile != null && (mobile.touchControls||!mobile.CanUseHud()))) { charging=false; return; }
         if (Input.GetKeyDown(KeyCode.E)) ToggleDirectionLock();
-        if (Input.GetKeyDown(KeyCode.F) && ready) { charging = true; chargeStart = Time.time; }
+        if (Input.GetKeyDown(KeyCode.F) && ready && directionLocked) { charging = true; chargeStart = Time.time; }
         if (charging)
         {
             if (!ready) { charging = false; return; }

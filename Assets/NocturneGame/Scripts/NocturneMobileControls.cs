@@ -167,14 +167,16 @@ public class NocturneMobileControls : UdonSharpBehaviour
         bool ready = golf.IsReady();
         turnLabel.text = golf.match.turnStatus;
         if(golf.vr!=null&&Time.time<golf.vr.noticeUntil&&golf.match.currentPlayerId==Networking.LocalPlayer.playerId&&!golf.match.roundOver) turnLabel.text="À VOUS DE JOUER";
-        lockButton.interactable = leftButton.interactable = rightButton.interactable = ready;
-        shootButton.interactable = ready && golf.directionLocked;
+        lockButton.interactable = ready || golf.directionLocked; leftButton.interactable = rightButton.interactable = ready;
+        shootButton.interactable = ready && golf.directionLocked && golf.ForwardAimValid();
         powerSlider.interactable = golf.CanAct();
         powerSlider.SetValueWithoutNotify(golf.power);
         powerLabel.text = "PUISSANCE  " + Mathf.RoundToInt(golf.power*100) + " %";
         lockLabel.text = golf.directionLocked ? "LIBÉRER" : "VERROUILLER";
         hintLabel.text = !golf.CanAct() ? (golf.match.roundOver?golf.match.roundStatus:"Attendez votre tour") :
             golf.heldPutter == null || !golf.heldPutter.IsEquipped() ? (touchControls?"Touchez votre putter pour le prendre":"Cliquez sur le putter • Tab : curseur • E/F : viser/tirer") :
+            golf.match.cuePlacementMode>0 && (golf.tablet==null||!golf.tablet.isOpen) ? "Placement en cours • Rouvrez la tablette (T) pour confirmer" :
+            golf.directionLocked && !golf.ForwardAimValid() ? "Départ : visée vers l'arrière interdite • Visez le triangle" :
             !ready ? "Approchez la blanche • Attendez l'arrêt des balles" :
             golf.match.cueForwardOnly ? "Départ : tirez vers le triangle • Verrouillez puis tirez" :
             golf.directionLocked ? "Direction fixée • Réglez la puissance, puis tirez" : touchControls ? "Visez avec la caméra, puis verrouillez" : "Tab : boutons • E : verrouiller • F : charger/tirer";
