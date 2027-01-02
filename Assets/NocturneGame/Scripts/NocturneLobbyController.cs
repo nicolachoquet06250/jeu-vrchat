@@ -181,6 +181,7 @@ public class NocturneLobbyController : UdonSharpBehaviour
             previousManualScaling = localPlayer.GetManualAvatarScalingAllowed();
             savedSpectatorScale = true;
         }
+        if(golf.tablet!=null)golf.tablet.Close();
         inGame = false; spectating = true;
         RefreshSpectatorUI();
         SetEquipmentVisible(false);
@@ -299,6 +300,7 @@ public class NocturneLobbyController : UdonSharpBehaviour
     public void ReturnToLobby()
     {
         if (!Utilities.IsValid(localPlayer)) localPlayer = Networking.LocalPlayer;
+        if(golf.tablet!=null)golf.tablet.Close();
         inGame = false;
         LeaveSpectatorMode();
         SetEquipmentVisible(false);
@@ -313,6 +315,7 @@ public class NocturneLobbyController : UdonSharpBehaviour
     {
         if (!Utilities.IsValid(player) || !player.isLocal) return;
         localPlayer = player;
+        if(golf.tablet!=null)golf.tablet.Close();
         inGame = false;
         LeaveSpectatorMode();
         SetEquipmentVisible(false);

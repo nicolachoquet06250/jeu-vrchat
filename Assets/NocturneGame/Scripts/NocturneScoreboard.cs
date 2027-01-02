@@ -16,6 +16,7 @@ public class NocturneScoreboard : UdonSharpBehaviour
     public TextMeshProUGUI header;
     public TextMeshProUGUI turnLabel;
     public TextMeshProUGUI pageLabel;
+    public TextMeshProUGUI ownerLabel;
     public TextMeshProUGUI emptyLabel;
     public Button newGameButton;
     public Button forceNextTurnButton;
@@ -61,13 +62,14 @@ public class NocturneScoreboard : UdonSharpBehaviour
         }
         header.text = match.roundStatus;
         turnLabel.text = match.turnStatus;
+        if (ownerLabel != null) ownerLabel.text = match.InstanceOwnerLabel();
         if (newGameButton != null)
         {
             newGameButton.interactable=Utilities.IsValid(Networking.LocalPlayer);
         }
         if (forceNextTurnButton != null)
         {
-            forceNextTurnButton.gameObject.SetActive(!controlsOnTablet&&Utilities.IsValid(Networking.LocalPlayer) && Networking.LocalPlayer.isMaster);
+            forceNextTurnButton.gameObject.SetActive(!controlsOnTablet&&match.LocalHasOwnerRights());
             forceNextTurnButton.interactable = !match.shotInProgress && !match.roundOver;
         }
         pageLabel.text = count + " JOUEUR" + (count == 1 ? "" : "S") + " SUR LE BILLARD   •   " + (page + 1) + " / " + pages;

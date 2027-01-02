@@ -13,7 +13,9 @@ public class NocturneBallContact : UdonSharpBehaviour
         ReboundFromCushion(collision);
         NocturneBallContact other=collision.gameObject.GetComponent<NocturneBallContact>();
         if(other!=null) match._RecordContact(ballIndex,other.ballIndex,false);
-        else if(collision.contactCount>0&&Mathf.Abs(collision.GetContact(0).normal.y)<.5f) match._RecordContact(ballIndex,-1,true);
+        // Only the cushion barriers count as a rail: putter heads, panels or
+        // avatars must not cancel the no-rail foul.
+        else if(match.vrRailColliders!=null&&collision.transform.IsChildOf(match.vrRailColliders.transform)) match._RecordContact(ballIndex,-1,true);
     }
 
     private void ReboundFromCushion(Collision collision)

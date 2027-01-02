@@ -181,7 +181,15 @@ public class NocturnePuttStation : UdonSharpBehaviour
                 side * distanceFromBall;
 
         if (!SafePosition(position))
-            return;
+        {
+            // Neither stance fits (cue ball close to a rail, aiming along
+            // the table, so both stances keep the ball's out-of-bounds
+            // coordinate): pull the stance back inside the safe bounds
+            // instead of silently dropping a valid shot. The shot itself
+            // uses shotDirection/shotSpeed, so gameplay is unchanged.
+            position.x = Mathf.Clamp(position.x, -7.29f, 7.29f);
+            position.z = Mathf.Clamp(position.z, -3.49f, 3.49f);
+        }
 
         position.y = golf.lobby.clothHeight + .01f;
 
