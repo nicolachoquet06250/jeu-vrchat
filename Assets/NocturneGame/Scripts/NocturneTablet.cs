@@ -34,6 +34,9 @@ public class NocturneTablet : UdonSharpBehaviour
     public TextMeshProUGUI powerBadgeLabel;
     public Image powerFill;
     public bool vrCharging;
+    public GameObject vrChargeHud;
+    public Image vrChargeHudFill;
+    public TextMeshProUGUI vrChargeHudLabel;
     private float vrChargeStart;
     private VRCPlayerApi player;
     private float nextToggle,nextMove,nextRefresh;
@@ -103,7 +106,7 @@ public class NocturneTablet : UdonSharpBehaviour
         }
     }
 
-    void Start(){player=Networking.LocalPlayer;golf.tablet=this;Close();}
+    void Start(){player=Networking.LocalPlayer;golf.tablet=this;Close();UpdateChargeHud();}
     public bool HandBehindHead(int hand)
     {
         var local=Networking.LocalPlayer;
@@ -132,15 +135,38 @@ public class NocturneTablet : UdonSharpBehaviour
     public void BeginVRCharge()
     {
         if(vrCharging||!golf.VRChargeMode()||!golf.directionLocked||!golf.ForwardAimValid()||!golf.IsReady())return;
-        vrCharging=true;vrChargeStart=Time.time;golf.power=.1f;
+        vrCharging=true;vrChargeStart=Time.time;golf.power=.1f;UpdateChargeHud();
+    }
+    private void UpdateChargeHud()
+    {
+        if(vrChargeHud==null)return;
+        bool show=vrCharging&&golf.VRChargeMode();
+        vrChargeHud.SetActive(show);
+        if(!show)return;
+        var local=Networking.LocalPlayer;
+        if(Utilities.IsValid(local))
+        {
+            var head=local.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+            float scale=Mathf.Clamp(local.GetAvatarEyeHeightAsMeters()/1.6f,.4f,3f);
+            vrChargeHud.transform.SetPositionAndRotation(
+                head.position+head.rotation*new Vector3(0,-.21f,.6f)*scale,head.rotation);
+            vrChargeHud.transform.localScale=Vector3.one*(.001f*scale);
+        }
+        float shown=Mathf.Clamp01(golf.power);
+        if(vrChargeHudFill!=null)
+        {
+            ((RectTransform)vrChargeHudFill.transform).anchorMax=new Vector2(shown,1f);
+            vrChargeHudFill.color=shown<.5f?Color.Lerp(new Color(.18f,.90f,.66f),new Color(1f,.88f,.30f),shown*2f):Color.Lerp(new Color(1f,.88f,.30f),new Color(1f,.35f,.30f),(shown-.5f)*2f);
+        }
+        if(vrChargeHudLabel!=null)vrChargeHudLabel.text=Mathf.RoundToInt(shown*100)+" %";
     }
     public void ReleaseVRCharge()
     {
         if(!vrCharging)return;
-        golf.power=Mathf.Clamp01(.1f+(Time.time-vrChargeStart)/1.6f);vrCharging=false;
+        golf.power=Mathf.Clamp01(.1f+(Time.time-vrChargeStart)/1.6f);vrCharging=false;UpdateChargeHud();
         if(golf.VRChargeMode()&&golf.directionLocked&&golf.IsReady()&&golf.ForwardAimValid())golf.Strike(Mathf.Lerp(.35f,8f,golf.power));
     }
-    public void CancelVRCharge(){vrCharging=false;}
+    public void CancelVRCharge(){vrCharging=false;UpdateChargeHud();}
     public void Toggle()
     {
         if(Time.time<nextToggle)return;
@@ -219,7 +245,7 @@ public class NocturneTablet : UdonSharpBehaviour
         float shownPower=vrCharging?golf.power:0f;
         if(powerBadgeLabel!=null)powerBadgeLabel.text="PUISSANCE "+Mathf.RoundToInt(shownPower*100)+" %";
         if(powerFill!=null)powerFill.color=shownPower<.5f?Color.Lerp(new Color(.18f,.90f,.66f),new Color(1f,.88f,.30f),shownPower*2f):Color.Lerp(new Color(1f,.88f,.30f),new Color(1f,.35f,.30f),(shownPower-.5f)*2f);
-        if(vrPowerLabel!=null)vrPowerLabel.text=vrCharging?"PUISSANCE "+Mathf.RoundToInt(golf.power*100)+" % — relâcher pour tirer":"MAINTENIR POUR CHARGER";
+        if(vrPowerLabel!=null)vrPowerLabel.text=vrCharging?"PUISSANCE "+Mathf.RoundToInt(golf.power*100)+" % — relâcher pour tirer, auto à 100 %":"MAINTENIR POUR CHARGER";
         if(ballLabelsLabel!=null)ballLabelsLabel.text=(keyboard?"[6] ":"")+
             (golf.vr.showBallLabels?"Masquer les étiquettes des boules":"Afficher les étiquettes des boules");
         if(!labelsReady||keyboardLabels!=keyboard)
@@ -250,7 +276,7 @@ public class NocturneTablet : UdonSharpBehaviour
         dropButton.interactable=golf.heldPutter!=null&&golf.heldPutter.IsEquipped();
         helpLabel.text=player.IsUserInVR()?"Gâchette derrière la tête : ouvrir / fermer\nPrise libre • Relâchez le grip pour poser le putter":"Fermez la tablette pour viser et tirer.\nLe putter posé disparaît après 5 secondes.";
         if(keyboard)helpLabel.text="[T] Fermer • Raccourcis actifs tablette ouverte\nTablette fermée : E verrouiller • F charger / tirer";
-        if(golf.VRChargeMode())helpLabel.text="Tablette fermée : gâchette gauche = verrouiller\nGâchette droite : maintenir puis relâcher pour tirer";
+        if(golf.VRChargeMode())helpLabel.text="Tablette fermée : gâchette gauche = verrouiller\nGâchette droite : maintenir, relâcher pour tirer (auto à 100 %)";
     }
     void Update()
     {
@@ -260,7 +286,19 @@ public class NocturneTablet : UdonSharpBehaviour
         if(vrCharging)
         {
             if(!golf.VRChargeMode()||!golf.IsReady()||!golf.directionLocked||!golf.ForwardAimValid())CancelVRCharge();
-            else golf.power=Mathf.Clamp01(.1f+(Time.time-vrChargeStart)/1.6f);
+            else
+            {
+                golf.power=Mathf.Clamp01(.1f+(Time.time-vrChargeStart)/1.6f);
+                if(golf.power>=1f)
+                {
+                    // Full charge: fire automatically, no release needed.
+                    // vrCharging=false first so the later trigger/button
+                    // release is a no-op and cannot fire a second shot.
+                    vrCharging=false;UpdateChargeHud();
+                    golf.Strike(Mathf.Lerp(.35f,8f,1f));
+                }
+                else UpdateChargeHud();
+            }
         }
         if(!vr)ApplyFlatLayout();
         if(isOpen&&(vr!=previousVR||(golf.puttStation!=null&&golf.puttStation.busy)))Close();

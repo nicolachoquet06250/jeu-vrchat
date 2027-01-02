@@ -37,6 +37,24 @@ public class NocturneGolfController : UdonSharpBehaviour
     private VRCPlayerApi player;
     private bool charging;
     private float chargeStart;
+    public GameObject desktopChargeHud;
+    public Image desktopChargeHudFill;
+    public TextMeshProUGUI desktopChargeHudLabel;
+    private void UpdateDesktopChargeHud()
+    {
+        if(desktopChargeHud==null)return;
+        bool show=charging&&Utilities.IsValid(player)&&!player.IsUserInVR()&&
+            (mobile==null||!mobile.touchControls);
+        desktopChargeHud.SetActive(show);
+        if(!show)return;
+        float shown=Mathf.Clamp01(power);
+        if(desktopChargeHudFill!=null)
+        {
+            ((RectTransform)desktopChargeHudFill.transform).anchorMax=new Vector2(shown,1f);
+            desktopChargeHudFill.color=shown<.5f?Color.Lerp(new Color(.18f,.90f,.66f),new Color(1f,.88f,.30f),shown*2f):Color.Lerp(new Color(1f,.88f,.30f),new Color(1f,.35f,.30f),(shown-.5f)*2f);
+        }
+        if(desktopChargeHudLabel!=null)desktopChargeHudLabel.text=Mathf.RoundToInt(shown*100)+" %";
+    }
     private float nextShotTime;
     private float nextStatusTime;
     private bool wasPlaying;
@@ -158,7 +176,7 @@ public class NocturneGolfController : UdonSharpBehaviour
     public void _AcceptNetworkShot()
     {
         lastShotDirection = match.shotDirection; lastShotSpeed = match.shotSpeed; shotCount++;
-        directionLocked = false; charging = false; nextShotTime = Time.time + .65f;
+        directionLocked = false; charging = false; UpdateDesktopChargeHud(); nextShotTime = Time.time + .65f;
         if (heldPutter != null)
         {
             heldPutter.PlayStrokeFeedback();
@@ -170,7 +188,7 @@ public class NocturneGolfController : UdonSharpBehaviour
     public void ResetLocalAim()
     {
         if(puttStation!=null)puttStation.StopPutt();
-        directionLocked = false; charging = false; heldPutter = null;
+        directionLocked = false; charging = false; UpdateDesktopChargeHud(); heldPutter = null;
         aimLine.enabled = false; controls.gameObject.SetActive(false);
         panelInitialized = false;
     }
@@ -189,6 +207,7 @@ public class NocturneGolfController : UdonSharpBehaviour
         if (!lobby.inGame)
         {
             if (wasPlaying) ResetLocalAim();
+            charging=false;UpdateDesktopChargeHud();
             wasPlaying = false; return;
         }
         wasPlaying = true;
@@ -225,15 +244,23 @@ public class NocturneGolfController : UdonSharpBehaviour
             aimLine.SetPosition(0, start); aimLine.SetPosition(1, end);
             aimLine.startColor = aimLine.endColor = directionLocked ? new Color(1f,.72f,.20f) : new Color(.2f,.95f,.7f);
         }
-        if (preparing || vr || (tablet!=null&&tablet.isOpen) || (mobile != null && (mobile.touchControls||!mobile.CanUseHud()))) { charging=false; return; }
+        if (preparing || vr || (tablet!=null&&tablet.isOpen) || (mobile != null && (mobile.touchControls||!mobile.CanUseHud()))) { charging=false; UpdateDesktopChargeHud(); return; }
         if (Input.GetKeyDown(KeyCode.E)) ToggleDirectionLock();
-        if (Input.GetKeyDown(KeyCode.F) && ready && directionLocked) { charging = true; chargeStart = Time.time; }
+        if (Input.GetKeyDown(KeyCode.F) && ready && directionLocked) { charging = true; chargeStart = Time.time; power=.1f; }
         if (charging)
         {
-            if (!ready) { charging = false; return; }
+            if (!ready || !directionLocked) { charging = false; UpdateDesktopChargeHud(); return; }
             power = Mathf.Clamp01(.1f + (Time.time - chargeStart) / 1.6f);
-            if (Input.GetKeyUp(KeyCode.F)) { charging = false; ShootDesktop(); }
+            if (power >= 1f)
+            {
+                // Full charge: fire automatically, no F release needed.
+                // charging=false first so the later release is a no-op.
+                charging = false; UpdateDesktopChargeHud(); ShootDesktop();
+            }
+            else if (Input.GetKeyUp(KeyCode.F)) { charging = false; UpdateDesktopChargeHud(); ShootDesktop(); }
+            else UpdateDesktopChargeHud();
         }
+        else UpdateDesktopChargeHud();
     }
 
     void FixedUpdate()
