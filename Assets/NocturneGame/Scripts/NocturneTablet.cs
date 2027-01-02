@@ -31,6 +31,8 @@ public class NocturneTablet : UdonSharpBehaviour
     public TextMeshProUGUI vrModeLabel,vrPowerLabel;
     public Button vrLockButton,vrChargeButton;
     public Slider vrPowerMeter;
+    public TextMeshProUGUI powerBadgeLabel;
+    public Image powerFill;
     public bool vrCharging;
     private float vrChargeStart;
     private VRCPlayerApi player;
@@ -214,7 +216,10 @@ public class NocturneTablet : UdonSharpBehaviour
         if(vrLockButton!=null){vrLockButton.interactable=golf.IsReady()||golf.directionLocked;vrLockButton.GetComponentInChildren<TextMeshProUGUI>().text=golf.directionLocked?"Déverrouiller la visée":"Verrouiller la visée";}
         if(vrChargeButton!=null)vrChargeButton.interactable=golf.VRChargeMode()&&golf.IsReady()&&golf.directionLocked&&golf.ForwardAimValid();
         if(vrPowerMeter!=null)vrPowerMeter.SetValueWithoutNotify(vrCharging?golf.power:0f);
-        if(vrPowerLabel!=null)vrPowerLabel.text=vrCharging?"PUISSANCE "+Mathf.RoundToInt(golf.power*100)+" % — relâcher pour tirer":"Maintenir pour charger • relâcher pour tirer";
+        float shownPower=vrCharging?golf.power:0f;
+        if(powerBadgeLabel!=null)powerBadgeLabel.text="PUISSANCE "+Mathf.RoundToInt(shownPower*100)+" %";
+        if(powerFill!=null)powerFill.color=shownPower<.5f?Color.Lerp(new Color(.18f,.90f,.66f),new Color(1f,.88f,.30f),shownPower*2f):Color.Lerp(new Color(1f,.88f,.30f),new Color(1f,.35f,.30f),(shownPower-.5f)*2f);
+        if(vrPowerLabel!=null)vrPowerLabel.text=vrCharging?"PUISSANCE "+Mathf.RoundToInt(golf.power*100)+" % — relâcher pour tirer":"MAINTENIR POUR CHARGER";
         if(ballLabelsLabel!=null)ballLabelsLabel.text=(keyboard?"[6] ":"")+
             (golf.vr.showBallLabels?"Masquer les étiquettes des boules":"Afficher les étiquettes des boules");
         if(!labelsReady||keyboardLabels!=keyboard)
@@ -239,7 +244,7 @@ public class NocturneTablet : UdonSharpBehaviour
         var club=golf.lobby.putters[golf.lobby.selectedIndex].GetComponent<NocturnePutter>();
         bool available=golf.lobby.inGame&&!golf.lobby.spectating&&!club.gameObject.activeSelf;
         recallButton.interactable=available;
-        recallLabel.color=available?new Color(.025f,.06f,.075f):new Color(.68f,.76f,.78f);
+        recallLabel.color=available?new Color(.92f,1f,.96f):new Color(.55f,.65f,.62f);
         recallLabel.text=club.droppedWaiting?"Disponible dans "+Mathf.CeilToInt(Mathf.Max(0,club.disappearAt-Time.time))+" s":"Récupérer le putter";
         if(keyboard)recallLabel.text="[3] "+recallLabel.text;
         dropButton.interactable=golf.heldPutter!=null&&golf.heldPutter.IsEquipped();
